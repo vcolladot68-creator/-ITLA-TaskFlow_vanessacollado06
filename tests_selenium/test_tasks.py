@@ -67,13 +67,19 @@ def hacer_clic_seguro(driver, elemento):
 
 
 def obtener_fila_tarea(driver, titulo):
-    """Obtiene la fila de una tarea específica."""
+    """
+    Obtiene la fila de una tarea específica.
+
+    Utiliza una espera explícita que vuelve a localizar
+    el elemento hasta que esté visible, evitando trabajar
+    con referencias obsoletas.
+    """
     xpath = (
         f"//tr[.//td[normalize-space()='{titulo}']]"
     )
 
     return WebDriverWait(driver, TIEMPO_ESPERA).until(
-        EC.presence_of_element_located((By.XPATH, xpath))
+        EC.visibility_of_element_located((By.XPATH, xpath))
     )
 
 
@@ -368,8 +374,187 @@ def test_filtrar_tarea_por_estado(driver, base_url):
 
     hacer_clic_seguro(driver, boton_buscar)
 
+    # Esperar a que la URL refleje el filtro seleccionado.
+    WebDriverWait(driver, TIEMPO_ESPERA).until(
+        EC.url_contains("status=in_progress")
+    )
+
+    # Volver a localizar la fila y esperar su contenido.
+    xpath_fila = (
+        f"//tr[.//td[normalize-space()='{titulo}']]"
+    )
+
+    WebDriverWait(driver, TIEMPO_ESPERA).until(
+        EC.text_to_be_present_in_element(
+            (By.XPATH, xpath_fila),
+            titulo
+        )
+    )
+
     fila = obtener_fila_tarea(driver, titulo)
 
     assert titulo in fila.text
 
     guardar_captura(driver, "QA08_filtrar_estado")
+
+
+# ============================================================
+# QA-13: FILTRAR TAREAS POR PRIORIDAD
+# ============================================================
+
+def test_filtrar_tarea_por_prioridad(driver, base_url):
+
+    registrar_e_iniciar_sesion(driver, base_url)
+
+    identificador = uuid.uuid4().hex[:6]
+
+    tarea_alta = f"QA13_Alta_{identificador}"
+    tarea_media = f"QA13_Media_{identificador}"
+    tarea_baja = f"QA13_Baja_{identificador}"
+
+    # Crear tres tareas con prioridades diferentes
+    crear_tarea(
+        driver, base_url, tarea_alta,
+        prioridad="high"
+    )
+
+    crear_tarea(
+        driver, base_url, tarea_media,
+        prioridad="medium"
+    )
+
+    crear_tarea(
+        driver, base_url, tarea_baja,
+        prioridad="low"
+    )
+
+    # Acceder al listado
+    driver.get(f"{base_url}/tasks/")
+
+    # Seleccionar prioridad alta
+    Select(
+        esperar_elemento(driver, (By.ID, "priority"))
+    ).select_by_value("high")
+
+    formulario = driver.find_element(
+        By.ID, "priority"
+    ).find_element(
+        By.XPATH, "./ancestor::form"
+    )
+
+    boton_buscar = formulario.find_element(
+        By.CSS_SELECTOR, "button[type='submit']"
+    )
+
+    hacer_clic_seguro(driver, boton_buscar)
+
+    # Comprobar que aparece la tarea de prioridad alta
+    fila_alta = obtener_fila_tarea(driver, tarea_alta)
+
+    assert tarea_alta in fila_alta.text
+    assert "Alta" in fila_alta.text
+
+    # Comprobar que las demás tareas no aparecen
+    assert tarea_media not in driver.page_source
+    assert tarea_baja not in driver.page_source
+
+    # Comprobar que el filtro permanece seleccionado
+    prioridad_seleccionada = Select(
+        driver.find_element(By.ID, "priority")
+    ).first_selected_option
+
+    assert prioridad_seleccionada.get_attribute("value") == "high"
+
+    guardar_captura(driver, "QA13_filtrar_prioridad")
+
+
+# ============================================================
+# QA-14: LIMPIAR BÚSQUEDA Y FILTROS
+# ============================================================
+
+def test_limpiar_busqueda_y_filtros(driver, base_url):
+
+    registrar_e_iniciar_sesion(driver, base_url)
+
+    identificador = uuid.uuid4().hex[:6]
+
+    tarea_alta = f"QA14_Alta_{identificador}"
+    tarea_baja = f"QA14_Baja_{identificador}"
+
+    # Crear dos tareas con prioridades diferentes
+    crear_tarea(
+        driver, base_url, tarea_alta,
+        estado="pending",
+        prioridad="high"
+    )
+
+    crear_tarea(
+        driver, base_url, tarea_baja,
+        estado="completed",
+        prioridad="low"
+    )
+
+    # Abrir el listado
+    driver.get(f"{base_url}/tasks/")
+
+    # Aplicar búsqueda
+    campo_busqueda = esperar_elemento(
+        driver, (By.ID, "q")
+    )
+    campo_busqueda.send_keys(tarea_alta)
+
+    # Aplicar filtros
+    Select(
+        driver.find_element(By.ID, "status")
+    ).select_by_value("pending")
+
+    Select(
+        driver.find_element(By.ID, "priority")
+    ).select_by_value("high")
+
+    formulario = campo_busqueda.find_element(
+        By.XPATH, "./ancestor::form"
+    )
+
+    boton_buscar = formulario.find_element(
+        By.CSS_SELECTOR, "button[type='submit']"
+    )
+
+    hacer_clic_seguro(driver, boton_buscar)
+
+    # Comprobar que los filtros están aplicados
+    WebDriverWait(driver, TIEMPO_ESPERA).until(
+        EC.url_contains("priority=high")
+    )
+
+    assert tarea_alta in driver.page_source
+    assert tarea_baja not in driver.page_source
+
+    # Pulsar Limpiar
+    boton_limpiar = driver.find_element(
+        By.XPATH, "//a[normalize-space()='Limpiar']"
+    )
+
+    hacer_clic_seguro(driver, boton_limpiar)
+
+    # Esperar a que desaparezcan los parámetros GET
+    WebDriverWait(driver, TIEMPO_ESPERA).until(
+        lambda d: d.current_url == f"{base_url}/tasks/"
+    )
+
+    # Comprobar que los filtros están vacíos
+    assert driver.find_element(By.ID, "q").get_attribute("value") == ""
+
+    assert Select(
+        driver.find_element(By.ID, "status")
+    ).first_selected_option.get_attribute("value") == ""
+
+    assert Select(
+        driver.find_element(By.ID, "priority")
+    ).first_selected_option.get_attribute("value") == ""
+
+    # Comprobar que vuelven a aparecer ambas tareas
+    assert tarea_alta in driver.page_source
+    assert tarea_baja in driver.page_source
+
+    guardar_captura(driver, "QA14_limpiar_filtros")

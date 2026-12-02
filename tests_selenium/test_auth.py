@@ -151,3 +151,74 @@ def test_registro_passwords_diferentes(driver, base_url):
     assert "/register" in driver.current_url
 
     guardar_captura(driver, "QA09_passwords_diferentes")
+
+
+def test_logout_exitoso(driver, base_url):
+    # Crear una cuenta de prueba
+    usuario, correo, password = registrar_usuario(
+        driver, base_url
+    )
+
+    WebDriverWait(driver, 10).until(
+        EC.url_contains("/login")
+    )
+
+    # Iniciar sesión
+    driver.find_element(By.ID, "email").send_keys(correo)
+    driver.find_element(By.ID, "password").send_keys(password)
+
+    driver.find_element(
+        By.CSS_SELECTOR, "button[type='submit']"
+    ).click()
+
+    WebDriverWait(driver, 10).until(
+        EC.url_to_be(f"{base_url}/")
+    )
+
+    # Cerrar sesión
+    driver.get(f"{base_url}/logout")
+
+    WebDriverWait(driver, 10).until(
+        EC.url_contains("/login")
+    )
+
+    assert "/login" in driver.current_url
+    assert "Has cerrado sesión correctamente." in driver.page_source
+
+    # Comprobar que el dashboard está protegido
+    driver.get(f"{base_url}/")
+
+    WebDriverWait(driver, 10).until(
+        EC.url_contains("/login")
+    )
+
+    assert "/login" in driver.current_url
+
+    guardar_captura(driver, "QA11_logout_exitoso")
+
+
+def test_registro_campos_obligatorios(driver, base_url):
+    driver.get(f"{base_url}/register")
+
+    # Intentar enviar el formulario sin completar los campos
+    driver.find_element(
+        By.CSS_SELECTOR, "button[type='submit']"
+    ).click()
+
+    # El navegador puede bloquear el envío por los atributos required.
+    # Comprobamos que seguimos en el formulario de registro.
+    assert "/register" in driver.current_url
+
+    # Comprobar que los cuatro campos están marcados como obligatorios
+    campos = [
+        "username",
+        "email",
+        "password",
+        "confirm_password"
+    ]
+
+    for campo in campos:
+        elemento = driver.find_element(By.ID, campo)
+        assert elemento.get_attribute("required") is not None
+
+    guardar_captura(driver, "QA12_campos_obligatorios")
